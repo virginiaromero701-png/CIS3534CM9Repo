@@ -1,28 +1,25 @@
 #!/usr/bin/env python3
-#networkFileRW.py
-#Pamela Brauda
-#Thursday, March 3, 2022
-#Update routers and switches;
-#read equipment from a file, write updates & errors to file
+# networkFileRW.py
+# Virginia Edwards
+# Update routers and switches;
+# read equipment from a file, write updates & errors to file
 
 ##---->>>> Use a try/except clause to import the JSON module
 try:
     import json
-except Exception as e:
-    print("Could not import json module:", e)
-    raise SystemExit(1) 
-
+except ImportError:
+    print("The json module is required but not available.")
+    raise
 
 ##---->>>> Create file constants for the file names; file constants can be reused
 ##         There are 2 files to read this program: equip_r.txt and equip_s.txt
-##         There are 2 files to write in this program: updated.txt and errors.txt
-EQUIP_R_FILE = 'equip_r.txt' 
-EQUIP_S_FILE = 'equip_s.txt'  
-UPDATED_FILE = 'updated.txt'
-ERRORS_FILE  = 'errors.txt' 
+##         There are 2 files to write in this program: updated.txt and invalid.txt
+ROUTERS_FILE = "equip_r.txt"
+SWITCHES_FILE = "equip_s.txt"
+UPDATED_FILE = "updated.txt"
+INVALID_FILE = "invalid.txt"
 
-
-#prompt constants
+#prompt contants
 UPDATE = "\nWhich device would you like to update "
 QUIT = "(enter x to quit)? "
 NEW_IP = "What is the new IP address (111.111.111.111) "
@@ -30,14 +27,10 @@ SORRY = "Sorry, that is not a valid IP address\n"
 
 #function to get valid device
 def getValidDevice(routers, switches):
-    while True:
-        #prompt for device to update
+    validDevice = False
+    while not validDevice:
         device = input(UPDATE + QUIT).lower()
-        if device in routers.keys():
-            return device
-        elif device in switches.keys():
-            return device
-        elif device == 'x':
+        if device in routers or device in switches or device == "x":
             return device  
         else:
             print("That device is not in the network inventory.")
@@ -48,116 +41,90 @@ def getValidIP(invalidIPCount, invalidIPAddresses):
     while not validIP:
         ipAddress = input(NEW_IP)
         octets = ipAddress.split('.')
-        #print("octets", octets)
-        for byte in octets:
-            byte = int(byte)
-            if byte < 0 or byte > 255:
-                invalidIPCount += 1
-                invalidIPAddresses.append(ipAddress)
-                print(SORRY)
-                break
+        # basic dotted-quad check: 4 parts, each 0-255
+        ok = len(octets) == 4
+        if ok:
+            for byte in octets:
+                try:
+                    n = int(byte)
+                    if n < 0 or n > 255:
+                        ok = False
+                        break
+                except ValueError:
+                    ok = False
+                    break
+        if ok:
+            validIP = True
         else:
-            #validIP = True
-                return ipAddress, invalidIPCount
-                #don't need to return invalidIPAddresses list - it's an object
-        
+            invalidIPCount += 1
+            invalidIPAddresses.append(ipAddress)
+            print(SORRY)
+    return ipAddress, invalidIPCount
+
 def main():
-
-    ##---->>>> open files here
+    ##---->>>> read the router and switch files using json.load
     try:
-        routers  = _read_devices_json(EQUIP_R_FILE)
-        switches = _read_devices_json(EQUIP_S_FILE)
-    except FileNotFoundError as e:
-        print("Input file not found:", e)
-        return
-    except json.JSONDecodeError as e:
-        print("Input file is not valid JSON:", e)
+        with open(ROUTERS_FILE, encoding="utf-8") as fr:
+            routers = json.load(fr)
+    except FileNotFoundError:
+        print(f"Missing file: {ROUTERS_FILE}. Make sure it is in the same folder.")
         return
 
+    try:
+        with open(SWITCHES_FILE, encoding="utf-8") as fs:
+            switches = json.load(fs)
+    except FileNotFoundError:
+        print(f"Missing file: {SWITCHES_FILE}. Make sure it is in the same folder.")
+        return
 
-    
-    #dictionaries
-    ##---->>>> read the routers and addresses into the router dictionary
-
-    routers = {}
-
-
-    ##---->>>> read the switches and addresses into the switches dictionary
-
-    switches = {}
-
-
-    #the updated dictionary holds the device name and new ip address
+    #results go in a dictionary 
     updated = {}
-
-    #list of bad addresses entered by the user
+    #results go in a list 
     invalidIPAddresses = []
 
-    #accumulator variables
+    #accumulators
     devicesUpdatedCount = 0
     invalidIPCount = 0
 
-    #flags and sentinels
-    quitNow = False
-    validIP = False
-
     print("Network Equipment Inventory\n")
     print("\tequipment name\tIP address")
-    for router, ipa in routers.items(): 
-        print("\t" + router + "\t\t" + ipa)
-    for switch, ipa in switches.items():
-        print("\t" + switch + "\t\t" + ipa)
+    for router, IPA in routers.items():
+        print('\t'+ router + '\t\t' + IPA)
+    for switch, IPA in switches.items():
+        print('\t'+ switch + '\t\t' + IPA)
 
-    while not quitNow:
-
-        #function call to get valid device
-        device = getValidDevice(routers, switches)
-        
-        if device == 'x':
-            quitNow = True
-            break
-        
-        #function call to get valid IP address
-        #python lets you return two or more values at one time
+    #get valid device and ip address, then update dictionary
+    device = getValidDevice(routers, switches)
+    while device != "x":
         ipAddress, invalidIPCount = getValidIP(invalidIPCount, invalidIPAddresses)
-  
-        #update device
-        if 'r' in device:
-            #modify the value associated with the key
-            routers[device] = ipAddress 
-            #print("routers", routers)
-            
+        if device in routers:
+            routers[device] = ipAddress
         else:
             switches[device] = ipAddress
-
-        devicesUpdatedCount += 1
-        #add the device and ipAddress to the dictionary
         updated[device] = ipAddress
-
+        devicesUpdatedCount += 1
         print(device, "was updated; the new IP address is", ipAddress)
-        #loop back to the beginning
+        device = getValidDevice(routers, switches)
 
-    #user finished updating devices
-    print("\nSummary:")
-    print()
+    print("\nSummary:\n")
     print("Number of devices updated:", devicesUpdatedCount)
 
-    ##---->>>> write the updated equipment dictionary to a file
+    ##---->>>> write the updated dictionary to a file using json.dump
+    try:
+        with open(UPDATED_FILE, 'w', encoding='utf-8') as f:
+            json.dump(updated, f)
+    except OSError as e:
+        print(f"Could not write {UPDATED_FILE}: {e}")
 
-    
-    print("Updated equipment written to file 'updated.txt'")
-    print()
     print("\nNumber of invalid addresses attempted:", invalidIPCount)
 
     ##---->>>> write the list of invalid addresses to a file
-    
-
-    print("List of invalid addresses written to file 'errors.txt'")
+    try:
+        with open(INVALID_FILE, 'w', encoding='utf-8') as f:
+            json.dump(invalidIPAddresses, f)
+    except OSError as e:
+        print(f"Could not write {INVALID_FILE}: {e}")
 
 #top-level scope check
 if __name__ == "__main__":
     main()
-
-
-
-
